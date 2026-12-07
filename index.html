@@ -462,8 +462,14 @@
       overflow: hidden;
       flex: 1 1 0;
       min-width: 155px;
+      cursor: pointer;
       transition: background-color 0.16s ease, border-color 0.16s ease;
       border-radius: var(--radius-md) var(--radius-md) 0 0;
+    }
+
+    .day-tab:focus-visible {
+      outline: 2px solid var(--accent-terracotta);
+      outline-offset: -2px;
     }
 
     .day-tab:hover {
@@ -492,19 +498,69 @@
       color: var(--accent-terracotta);
     }
 
+    .day-tab-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
+    }
+
     .day-tab-title {
       font-family: var(--font-serif);
       font-size: 17px;
       font-weight: 600;
       color: var(--ink-secondary);
+      flex: 0 1 auto;
+      min-width: 0;
       max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
-      transition: color 0.15s ease;
+      border-radius: 4px;
+      transition: color 0.15s ease, background-color 0.15s ease;
     }
 
     .day-tab[aria-selected="true"] .day-tab-title {
       color: var(--ink-primary);
+      cursor: text;
+    }
+
+    .day-tab[aria-selected="true"] .day-tab-title:hover {
+      background-color: var(--bg-linen);
+      padding: 0 5px;
+      margin-left: -5px;
+    }
+
+    .day-tab-edit-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+      opacity: 0;
+      transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+    }
+
+    .day-tab[aria-selected="true"] .day-tab-edit-btn {
+      opacity: 0.45;
+    }
+
+    .day-tab:hover .day-tab-edit-btn,
+    .day-tab:focus-within .day-tab-edit-btn {
+      opacity: 0.85;
+    }
+
+    .day-tab-edit-btn:hover,
+    .day-tab-edit-btn:focus-visible {
+      opacity: 1 !important;
+      color: var(--accent-terracotta);
+      background-color: var(--accent-terracotta-soft);
     }
 
     .day-tab-count {
@@ -664,6 +720,23 @@
       line-height: 1.25;
       letter-spacing: -0.01em;
       padding: 3px 9px;
+    }
+
+    .inline-edit-wrap.for-tab {
+      margin: 0;
+      gap: 4px;
+    }
+
+    .inline-edit-input.tab-title-input {
+      font-size: 16px;
+      line-height: 1.25;
+      padding: 1px 7px;
+      box-shadow: 0 0 0 2px rgba(182, 83, 59, 0.14);
+    }
+
+    .inline-edit-wrap.for-tab .inline-edit-btn {
+      width: 24px;
+      height: 24px;
     }
 
     .inline-edit-actions {
@@ -1561,8 +1634,9 @@
         opacity: 1;
       }
 
-      .editable-heading-cue {
-        opacity: 0.55;
+      .editable-heading-cue,
+      .day-tab-edit-btn {
+        opacity: 0.6;
       }
 
       .day-intro-actions {
@@ -1578,6 +1652,7 @@
       .masthead-utilities,
       .summary-actions,
       .edit-trip-btn,
+      .day-tab-edit-btn,
       .day-intro-actions,
       .editable-heading-cue,
       .inline-edit-actions,
@@ -2405,10 +2480,10 @@
           .map((day) => {
             const isSelected = day.id === uiState.activeDayId;
             return `
-              <button
-                type="button"
+              <div
                 class="day-tab"
                 role="tab"
+                tabindex="0"
                 id="tab-${day.id}"
                 aria-selected="${isSelected}"
                 aria-controls="itinerary-list"
@@ -2418,8 +2493,23 @@
                   <span>${escapeHtml(day.shortLabel)} · ${escapeHtml(day.dateLabel)}</span>
                   <span class="day-tab-count">${day.stops.length}</span>
                 </span>
-                <span class="day-tab-title" title="${escapeHtml(day.tabTitle)}">${escapeHtml(day.tabTitle)}</span>
-              </button>
+                <div class="day-tab-title-row">
+                  <span
+                    class="day-tab-title"
+                    data-action="edit-tab-title"
+                    data-day-id="${day.id}"
+                    title="${isSelected ? "Click to edit subject" : escapeHtml(day.tabTitle)}"
+                  >${escapeHtml(day.tabTitle)}</span>
+                  <button
+                    type="button"
+                    class="day-tab-edit-btn"
+                    data-action="edit-tab-btn"
+                    data-day-id="${day.id}"
+                    title="Edit ${escapeHtml(day.shortLabel)} subject"
+                    aria-label="Edit ${escapeHtml(day.shortLabel)} subject"
+                  >${EDIT_CUE_SVG}</button>
+                </div>
+              </div>
             `;
           })
           .join("");
@@ -2729,6 +2819,7 @@
          ======================================================================== */
       function startInlineEdit({
         headingEl,
+        focusTarget,
         initialValue,
         wrapClass,
         inputClass,
@@ -2796,8 +2887,9 @@
             }
           }
 
-          if (restoreFocus && headingEl.isConnected) {
-            headingEl.focus();
+          const targetToFocus = focusTarget || headingEl;
+          if (restoreFocus && targetToFocus && targetToFocus.isConnected) {
+            targetToFocus.focus();
           }
         }
 
@@ -2827,6 +2919,47 @@
         input.select();
       }
 
+      function startTabTitleInlineEdit(dayId) {
+        const day = days.find((d) => d.id === dayId);
+        if (!day) return;
+
+        const tabEl = els.dayTabs.querySelector(`.day-tab[data-day-id="${day.id}"]`);
+        const titleRow = tabEl && tabEl.querySelector(".day-tab-title-row");
+        if (!titleRow) return;
+
+        startInlineEdit({
+          headingEl: titleRow,
+          focusTarget: tabEl,
+          initialValue: day.tabTitle,
+          wrapClass: "for-tab",
+          inputClass: "tab-title-input",
+          ariaLabel: `Edit ${day.shortLabel} subject`,
+          maxLength: 40,
+          onCommit(nextTabTitle) {
+            day.tabTitle = nextTabTitle;
+
+            if (!day.customHeading) {
+              day.heading = nextTabTitle;
+              day.customTabTitle = false;
+              if (day.id === uiState.activeDayId) {
+                setDayHeadingDisplay(day.heading);
+              }
+            } else {
+              day.customTabTitle = nextTabTitle !== day.heading;
+            }
+
+            const titleEl = titleRow.querySelector(".day-tab-title");
+            if (titleEl) {
+              titleEl.textContent = day.tabTitle;
+              titleEl.title = day.id === uiState.activeDayId ? "Click to edit subject" : day.tabTitle;
+            }
+            renderDaySelectOptions();
+            persistAll();
+            showToast(`${day.shortLabel} subject updated`);
+          }
+        });
+      }
+
       function startDayHeadingInlineEdit() {
         const activeDay = days.find((d) => d.id === uiState.activeDayId) || days[0];
         if (!activeDay) return;
@@ -2840,6 +2973,7 @@
           maxLength: 90,
           onCommit(nextHeading) {
             activeDay.heading = nextHeading;
+            activeDay.customHeading = true;
             if (!activeDay.customTabTitle) {
               activeDay.tabTitle = nextHeading;
             }
@@ -2851,7 +2985,7 @@
             );
             if (activeTabTitleEl) {
               activeTabTitleEl.textContent = activeDay.tabTitle;
-              activeTabTitleEl.title = activeDay.tabTitle;
+              activeTabTitleEl.title = "Click to edit subject";
             }
             renderDaySelectOptions();
             persistAll();
@@ -2899,14 +3033,61 @@
       /* ========================================================================
          Event Listeners
          ======================================================================== */
-      // Day Tabs
+      // Day Tabs (Switch Day or Inline Edit Tab Subject)
       els.dayTabs.addEventListener("click", (e) => {
+        if (e.target.closest(".inline-edit-wrap")) return;
+
         const tab = e.target.closest(".day-tab");
         if (!tab) return;
-        uiState.activeDayId = tab.dataset.dayId;
-        persistAll();
-        renderTabs();
-        renderActiveDay();
+        const dayId = tab.dataset.dayId;
+        const isAlreadyActive = dayId === uiState.activeDayId;
+
+        const editBtn = e.target.closest('[data-action="edit-tab-btn"]');
+        const titleEl = e.target.closest('[data-action="edit-tab-title"]');
+
+        if (editBtn) {
+          if (!isAlreadyActive) {
+            uiState.activeDayId = dayId;
+            persistAll();
+            renderTabs();
+            renderActiveDay();
+          }
+          startTabTitleInlineEdit(dayId);
+          return;
+        }
+
+        if (titleEl && isAlreadyActive) {
+          startTabTitleInlineEdit(dayId);
+          return;
+        }
+
+        if (!isAlreadyActive) {
+          uiState.activeDayId = dayId;
+          persistAll();
+          renderTabs();
+          renderActiveDay();
+        }
+      });
+
+      els.dayTabs.addEventListener("keydown", (e) => {
+        if (e.target.closest(".inline-edit-wrap")) return;
+        if (e.key !== "Enter" && e.key !== " ") return;
+
+        const editBtn = e.target.closest('[data-action="edit-tab-btn"]');
+        if (editBtn) return; // Native button handles click
+
+        const tab = e.target.closest(".day-tab");
+        if (!tab) return;
+        e.preventDefault();
+        const dayId = tab.dataset.dayId;
+        if (dayId !== uiState.activeDayId) {
+          uiState.activeDayId = dayId;
+          persistAll();
+          renderTabs();
+          renderActiveDay();
+          const newTab = els.dayTabs.querySelector(`.day-tab[data-day-id="${dayId}"]`);
+          if (newTab) newTab.focus();
+        }
       });
 
       // Inline Edit Day Subject
@@ -2939,6 +3120,7 @@
         const nextSubtitle = els.daySubtitleInput.value.trim();
 
         activeDay.heading = nextHeading;
+        activeDay.customHeading = true;
         if (nextTabTitleRaw) {
           activeDay.tabTitle = nextTabTitleRaw;
           activeDay.customTabTitle = nextTabTitleRaw !== nextHeading;
